@@ -144,10 +144,13 @@ enum L10n {
     /// Returns a bundle pinned to a specific `.lproj` localization for verification and lookup.
     static func bundle(for localization: String) -> Bundle? {
         let resolved = canonicalLocalization(for: localization)
-        guard let path = Bundle.module.path(forResource: resolved, ofType: "lproj") else {
-            return nil
+        // Some Swift toolchains lowercase the folder names when they copy resources.
+        for name in [resolved, resolved.lowercased()] {
+            if let path = Bundle.module.path(forResource: name, ofType: "lproj") {
+                return Bundle(path: path)
+            }
         }
-        return Bundle(path: path)
+        return nil
     }
 
     static func string(_ key: String, localization: String) -> String? {

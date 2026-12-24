@@ -147,7 +147,13 @@ final class CacheReader: @unchecked Sendable {
 
     private func findStocks(in json: Any) -> [StockItem] {
         if let array = json as? [Any] {
-            return array.flatMap { findStocks(in: $0) }
+            return array.flatMap { item in
+                // Entries of a list can hold other symbols, such as that of a currency.
+                if let dict = item as? [String: Any], let stock = parseStockDict(dict) {
+                    return [stock]
+                }
+                return findStocks(in: item)
+            }
         }
         guard let dict = json as? [String: Any] else {
             return []

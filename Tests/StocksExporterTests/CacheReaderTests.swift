@@ -87,6 +87,14 @@ final class CacheReaderTests: XCTestCase {
         XCTAssertEqual(stocks.map(\.symbol), ["AAPL", "MSFT"])
     }
 
+    func testDoesNotTakeACurrencyForAStock() async throws {
+        try write(
+            #"{"stocks": [{"symbol": "AAPL", "currency": {"symbol": "$"}}, {"symbol": "MSFT"}]}"#,
+            to: "\(caches)/data.json")
+        let stocks = try await read()
+        XCTAssertEqual(stocks.map(\.symbol), ["AAPL", "MSFT"])
+    }
+
     func testNewestUsableFileWins() async throws {
         try write(#"[{"symbol": "OLD"}]"#, to: "\(caches)/a.json", age: 200)
         try write(#"[{"symbol": "NEW"}]"#, to: "\(caches)/b.json", age: 100)

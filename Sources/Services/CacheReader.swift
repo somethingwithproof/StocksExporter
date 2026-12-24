@@ -37,11 +37,13 @@ final class CacheReader: @unchecked Sendable {
         "StocksWidget.json"
     ]
 
-    private init() {}
+    private let homeDir: URL
+
+    init(homeDir: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        self.homeDir = homeDir
+    }
 
     func readFromCache() async throws -> [StockItem] {
-        let homeDir = FileManager.default.homeDirectoryForCurrentUser
-
         for path in possibleCachePaths {
             let cacheDir = homeDir.appendingPathComponent(path)
 
@@ -86,7 +88,7 @@ final class CacheReader: @unchecked Sendable {
         }
 
         for file in sortedFiles {
-            if let stocks = try? await parseStocksCacheFile(file), !stocks.isEmpty {
+            if let stocks = try? await parseStocksCacheFile(file) {
                 return stocks
             }
         }
@@ -95,7 +97,6 @@ final class CacheReader: @unchecked Sendable {
     }
 
     private func searchChronologyCache() async throws -> [StockItem] {
-        let homeDir = FileManager.default.homeDirectoryForCurrentUser
         let chronologyPath = homeDir.appendingPathComponent("Library/Group Containers/group.com.apple.Chronology")
 
         let fileManager = FileManager.default
@@ -124,7 +125,7 @@ final class CacheReader: @unchecked Sendable {
         candidates.sort { $0.1 > $1.1 }
 
         for (url, _) in candidates {
-            if let stocks = try? await parseStocksCacheFile(url), !stocks.isEmpty {
+            if let stocks = try? await parseStocksCacheFile(url) {
                 return stocks
             }
         }
@@ -136,65 +137,29 @@ final class CacheReader: @unchecked Sendable {
         let data = try Data(contentsOf: url)
         let json = try JSONSerialization.jsonObject(with: data)
 
-        if let stocks = try? parseWidgetFormat(json) {
-            return stocks
-        }
-
-        if let stocks = try? parseWatchlistFormat(json) {
-            return stocks
-        }
-
-        if let stocks = try? parseArrayFormat(json) {
-            return stocks
-        }
-
-        throw CacheError.invalidCacheFormat
-    }
-
-    private func parseWidgetFormat(_ json: Any) throws -> [StockItem] {
-        guard let dict = json as? [String: Any] else {
+        // An empty result means that this is some other file, not an empty watchlist.
+        let stocks = findStocks(in: json)
+        guard !stocks.isEmpty else {
             throw CacheError.invalidCacheFormat
         }
-
-        var stocks: [StockItem] = []
-
-        func searchForStocks(in obj: Any) {
-            if let array = obj as? [[String: Any]] {
-                for item in array {
-                    if let stock = parseStockDict(item) {
-                        stocks.append(stock)
-                    }
-                }
-            } else if let dict = obj as? [String: Any] {
-                if let stock = parseStockDict(dict) {
-                    stocks.append(stock)
-                }
-                for (_, value) in dict {
-                    searchForStocks(in: value)
-                }
-            }
-        }
-
-        searchForStocks(in: dict)
         return stocks
     }
 
-    private func parseWatchlistFormat(_ json: Any) throws -> [StockItem] {
-        guard let dict = json as? [String: Any],
-              let watchlist = dict["watchlist"] as? [[String: Any]] ?? dict["stocks"] as? [[String: Any]]
-        else {
-            throw CacheError.invalidCacheFormat
+    private func findStocks(in json: Any) -> [StockItem] {
+        if let array = json as? [Any] {
+            return array.flatMap { findStocks(in: $0) }
         }
-
-        return watchlist.compactMap { parseStockDict($0) }
+        guard let dict = json as? [String: Any] else {
+            return []
+        }
+        if let stock = parseStockDict(dict) {
+            return [stock]
+        }
+        return dict.keys.sorted().flatMap { findStocks(in: dict[$0] as Any) }
     }
 
-    private func parseArrayFormat(_ json: Any) throws -> [StockItem] {
-        guard let array = json as? [[String: Any]] else {
-            throw CacheError.invalidCacheFormat
-        }
-
-        return array.compactMap { parseStockDict($0) }
+    private func finiteNumber(_ text: String) -> Double? {
+        Double(text).flatMap { $0.isFinite ? $0 : nil }
     }
 
     private func parseStockDict(_ dict: [String: Any]) -> StockItem? {
@@ -230,7 +195,7 @@ final class CacheReader: @unchecked Sendable {
             } else if let p = dict[key] as? Int {
                 price = Double(p)
                 break
-            } else if let p = dict[key] as? String, let parsed = Double(p) {
+            } else if let p = dict[key] as? String, let parsed = finiteNumber(p) {
                 price = parsed
                 break
             }
@@ -241,7 +206,7 @@ final class CacheReader: @unchecked Sendable {
             if let c = dict[key] as? Double {
                 change = c
                 break
-            } else if let c = dict[key] as? String, let parsed = Double(c) {
+            } else if let c = dict[key] as? String, let parsed = finiteNumber(c) {
                 change = parsed
                 break
             }
@@ -252,7 +217,7 @@ final class CacheReader: @unchecked Sendable {
             if let cp = dict[key] as? Double {
                 changePercent = cp
                 break
-            } else if let cp = dict[key] as? String, let parsed = Double(cp.replacingOccurrences(of: "%", with: "")) {
+            } else if let cp = dict[key] as? String, let parsed = finiteNumber(cp.replacingOccurrences(of: "%", with: "")) {
                 changePercent = parsed
                 break
             }

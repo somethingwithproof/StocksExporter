@@ -23,7 +23,8 @@ final class ExportService: @unchecked Sendable {
         for stock in stocks {
             let values = enabledColumns.map { column -> String in
                 let value = getValue(for: column.id, from: stock)
-                if value.contains(",") || value.contains("\"") || value.contains("\n") {
+                // Compare scalars: "\r\n" is one Character and does not contain "\n".
+                if value.unicodeScalars.contains(where: { ",\"\r\n".unicodeScalars.contains($0) }) {
                     return "\"\(value.replacingOccurrences(of: "\"", with: "\"\""))\""
                 }
                 return value

@@ -152,10 +152,12 @@ final class CacheReader: @unchecked Sendable {
         guard let dict = json as? [String: Any] else {
             return []
         }
-        if let stock = parseStockDict(dict) {
-            return [stock]
+        let nested = dict.keys.sorted().flatMap { findStocks(in: dict[$0] as Any) }
+        guard let stock = parseStockDict(dict) else {
+            return nested
         }
-        return dict.keys.sorted().flatMap { findStocks(in: dict[$0] as Any) }
+        // A stock can hold more data about itself, or a list of other stocks.
+        return [stock] + nested.filter { $0.symbol != stock.symbol }
     }
 
     private func finiteNumber(_ text: String) -> Double? {
